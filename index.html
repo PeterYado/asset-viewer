@@ -458,7 +458,7 @@ function seedRows(date, editId){
     var carry = carrySrc && carrySrc.h[s.id] && carrySrc.h[s.id].c!=null ? carrySrc.h[s.id].c : (s.種別==='投資'?0:null);
     rows.push({ secId:s.id, type:s.種別, carry:carry,
       cost: own && own.c!=null ? own.c : (s.種別==='投資'?(carry||0):null),
-      add:  own ? (own.a||0) : 0,
+      add:  editId ? (own && own.a!=null ? own.a : 0) : 0,   /* 新規は常に0から。編集時のみ元の追加額を保持 */
       price: own ? own.p : (carrySrc&&carrySrc.h[s.id]?carrySrc.h[s.id].p:'') });
   });
   return rows;
