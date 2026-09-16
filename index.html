@@ -43,6 +43,11 @@
   .row:first-child{border-top:0;}
   .row .k{font-size:13px; color:var(--ink2);}
   .row .v{font-size:14px;}
+  .row .v{text-align:right;}
+  .sub-el{font-size:11px; color:var(--ink3); font-weight:400;}
+  .row.grp-sum{border-top:1px solid var(--line2); margin-top:2px; padding-top:9px;}
+  .row.grp-sum .k{color:var(--ink); font-weight:600;}
+  .row.grp-sum .v{font-weight:600;}
   .grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
   .mini{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px;}
   .mini .lbl{margin-bottom:3px;}
@@ -265,7 +270,9 @@ function pct(n){ return (n>=0?"+":"")+n.toFixed(2)+"%"; }
 function secById(id){ return state.securities.find(function(s){return s.id===id;}); }
 function snapTotal(sn){ var t=0; for(var k in sn.h){ t+=Number(sn.h[k].p)||0; } return t; }
 function snapsSorted(){ return state.snapshots.slice().sort(function(a,b){return a.date<b.date?-1:1;}); }
-function priorSnap(date, excludeId){ var c=null; snapsSorted().forEach(function(s){ if(s.id===excludeId)return; if(s.date<date) c=s; }); return c; }
+/* inclusive=true なら同じ日付のスナップショットも「直前」として拾う
+   （新規入力は既定日が今日。今日保存した確認を取りこぼさないため） */
+function priorSnap(date, excludeId, inclusive){ var c=null; snapsSorted().forEach(function(s){ if(s.id===excludeId)return; if(inclusive ? s.date<=date : s.date<date) c=s; }); return c; }
 function dispDate(d){ return d.replace(/-/g,'/'); }
 
 /* ===== dashboard ===== */
@@ -426,17 +433,59 @@ function blAdd(){ state.baselines.push({date:new Date().toISOString().slice(0,10
 /* ===== snapshot detail ===== */
 function openSnap(id){
   var sn=state.snapshots.find(function(x){return x.id===id;}); if(!sn)return;
-  var t=snapTotal(sn), rows='';
+  var t=snapTotal(sn);
+
+  /* 種目ごとにまとめ、元本（買値合計）と小計を出す */
+  var groups={}, invCost=0, invVal=0;
   state.securities.forEach(function(s){ var h=sn.h[s.id]; if(!h)return;
-    var prof=s.種別==='投資'?((Number(h.p)||0)-(Number(h.c)||0)):null;
-    rows+='<div class="row"><span class="k">'+s.銘柄+'</span><span class="v num">'+yen(h.p)
-      +(prof!=null?' <span class="'+(prof>=0?'pos':'neg')+'" style="font-size:12px;">'+signed(prof)+'</span>':'')+'</span></div>';
+    (groups[s.種目]=groups[s.種目]||[]).push({s:s,h:h});
+    if(s.種別==='投資'){ invCost+=Number(h.c)||0; invVal+=Number(h.p)||0; }
   });
+
+  var body='';
+  ORDER.forEach(function(sh){
+    var list=groups[sh]; if(!list||!list.length) return;
+    var rows='', gc=0, gv=0, invN=0;
+    list.forEach(function(x){
+      var s=x.s, h=x.h, isInv=(s.種別==='投資');
+      var cost=Number(h.c)||0, val=Number(h.p)||0;
+      var prof=isInv?(val-cost):null;
+      var pct=(isInv&&cost>0)?(prof/cost*100):null;
+      if(isInv){ gc+=cost; gv+=val; invN++; }
+      rows+='<div class="row"><span class="k">'+s.銘柄
+        + (isInv?'<br><span class="sub-el num">元本 '+yen(cost)+'</span>':'')
+        + '</span><span class="v num">'+yen(val)
+        + (prof!=null?'<br><span class="'+(prof>=0?'pos':'neg')+'" style="font-size:12px;">'+signed(prof)
+            +(pct!=null?'（'+(pct>=0?'+':'')+pct.toFixed(2)+'%）':'')+'</span>':'')
+        + '</span></div>';
+    });
+    /* 種目の小計（投資が2件以上のときだけ。単独なら行と同じ情報になるため） */
+    if(invN>=2){
+      var gp=gv-gc, gpct=gc>0?(gp/gc*100):null;
+      rows+='<div class="row grp-sum"><span class="k">合計'
+        + '<br><span class="sub-el num">元本 '+yen(gc)+'</span></span>'
+        + '<span class="v num">'+yen(gv)
+        + '<br><span class="'+(gp>=0?'pos':'neg')+'" style="font-size:12px;">'+signed(gp)
+        + (gpct!=null?'（'+(gpct>=0?'+':'')+gpct.toFixed(2)+'%）':'')+'</span></span></div>';
+    }
+    body+='<p class="secthead">'+sh+'</p><div class="card">'+rows+'</div>';
+  });
+
+  /* 投資全体のサマリー */
+  var ip=invVal-invCost, ipct=invCost>0?(ip/invCost*100):null;
+  var summary='<div class="card"><div class="row" style="border:0;padding:0 0 8px;">'
+    + '<span class="k">投資元本</span><span class="v num">'+yen(invCost)+'</span></div>'
+    + '<div class="row" style="border:0;padding:0 0 8px;"><span class="k">評価額</span><span class="v num">'+yen(invVal)+'</span></div>'
+    + '<div class="row" style="border:0;padding:0;"><span class="k">損益</span>'
+    + '<span class="v num '+(ip>=0?'pos':'neg')+'">'+signed(ip)
+    + (ipct!=null?'（'+(ipct>=0?'+':'')+ipct.toFixed(2)+'%）':'')+'</span></div></div>';
+
   var m='<div class="modal-bg" onclick="closeModal(event)"><div class="sheet" onclick="event.stopPropagation()">'
     +'<button class="x" onclick="closeModal()">×</button><h2 class="num">'+dispDate(sn.date)+'</h2>'
     +'<div class="card"><p class="lbl">総資産</p><p class="big num">'+yen(t)+'</p></div>'
-    +'<div class="card">'+rows+'</div>'
-    +'<button class="ghost" style="margin-bottom:8px;" onclick="editSnap(\''+sn.id+'\')">この確認を編集</button>'
+    +'<p class="secthead">投資サマリー</p>'+summary
+    +body
+    +'<button class="ghost" style="margin:14px 0 8px;" onclick="editSnap(\''+sn.id+'\')">この確認を編集</button>'
     +'<button class="ghost" style="color:var(--loss);border-color:var(--lossbg);" onclick="delSnap(\''+sn.id+'\')">この確認を削除</button>'
     +'</div></div>';
   document.getElementById('modal').innerHTML=m;
@@ -448,8 +497,8 @@ function openNewSnap(){ buildForm(null); }
 function editSnap(id){ closeModal(); buildForm(id); }
 function seedRows(date, editId){
   /* carry source = 直前のスナップショット（日付順） */
-  var src = editId ? state.snapshots.find(function(x){return x.id===editId;}) : priorSnap(date,null);
-  var carrySrc = priorSnap(date, editId); /* 繰越元（連動の基準） */
+  var src = editId ? state.snapshots.find(function(x){return x.id===editId;}) : priorSnap(date,null,true);
+  var carrySrc = priorSnap(date, editId, !editId); /* 繰越元（連動の基準）。新規は同日も拾う */
   var rows=[];
   var ids = src ? Object.keys(src.h) : (carrySrc?Object.keys(carrySrc.h):[]);
   state.securities.forEach(function(s){
@@ -522,7 +571,7 @@ function onPrice(id,v){ var r=rowOf(id); r.price=(v===''?'':(parseFloat(v)||0));
 function onDate(v){ FORM.date=v; if(!FORM.editId){ FORM.rows=seedRows(v,null); renderForm(); } }
 function rmRow(id){ FORM.rows=FORM.rows.filter(function(r){return r.secId!==id;}); renderForm(); }
 function addRow(){ var id=document.getElementById('addSel').value; if(!id)return; var s=secById(id);
-  var carrySrc=priorSnap(FORM.date,FORM.editId); var carry=carrySrc&&carrySrc.h[id]&&carrySrc.h[id].c!=null?carrySrc.h[id].c:(s.種別==='投資'?0:null);
+  var carrySrc=priorSnap(FORM.date,FORM.editId,!FORM.editId); var carry=carrySrc&&carrySrc.h[id]&&carrySrc.h[id].c!=null?carrySrc.h[id].c:(s.種別==='投資'?0:null);
   FORM.rows.push({secId:id, type:s.種別, carry:carry, cost:s.種別==='投資'?(carry||0):null, add:0, price:''}); renderForm(); }
 function recalc(){
   var total=0;
