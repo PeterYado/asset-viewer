@@ -45,6 +45,8 @@
   .row .v{font-size:14px;}
   .row .v{text-align:right;}
   .sub-el{font-size:11px; color:var(--ink3); font-weight:400;}
+  .grp-label{font-size:11px; color:var(--ink3); letter-spacing:.06em; margin:12px 0 2px; font-weight:500;}
+  .grp-label:first-of-type{margin-top:4px;}
   .row.grp-sum{border-top:1px solid var(--line2); margin-top:2px; padding-top:9px;}
   .row.grp-sum .k{color:var(--ink); font-weight:600;}
   .row.grp-sum .v{font-weight:600;}
@@ -315,11 +317,38 @@ function vDash(){
     html+='<div class="bar"><div class="fill" style="width:'+Math.max(p,0.6)+'%;background:'+(pal[sh]||'#999')+';"></div></div></div>';
   });
   html+='</div>';
-  /* 銘柄別損益 */
-  html+='<div class="card"><p class="lbl" style="margin-bottom:6px;">銘柄別の損益（'+dispDate(cur.date)+'）</p>';
+  /* 銘柄別損益（元本・種目別合計・投資サマリー付き） */
+  var invCost=0, invVal=0, gmap={};
   state.securities.forEach(function(s){ var h=cur.h[s.id]; if(!h||s.種別!=='投資')return;
-    var prof=(Number(h.p)||0)-(Number(h.c)||0); var pp=h.c>0?prof/h.c*100:0;
-    html+='<div class="row"><span class="k">'+s.銘柄+'</span><span class="v num '+(prof>=0?'pos':'neg')+'">'+signed(prof)+' <span style="color:var(--ink3);font-size:12px;">('+pct(pp)+')</span></span></div>';
+    (gmap[s.種目]=gmap[s.種目]||[]).push({s:s,h:h});
+    invCost+=Number(h.c)||0; invVal+=Number(h.p)||0;
+  });
+  var ip=invVal-invCost, ipct=invCost>0?(ip/invCost*100):0;
+  html+='<div class="card"><p class="lbl" style="margin-bottom:10px;">投資サマリー（'+dispDate(cur.date)+'）</p>'
+    +'<div class="row" style="border:0;padding:0 0 7px;"><span class="k">投資元本</span><span class="v num">'+yen(invCost)+'</span></div>'
+    +'<div class="row" style="border:0;padding:0 0 7px;"><span class="k">評価額</span><span class="v num">'+yen(invVal)+'</span></div>'
+    +'<div class="row" style="border:0;padding:0;"><span class="k">損益</span>'
+    +'<span class="v num '+(ip>=0?'pos':'neg')+'">'+signed(ip)+' <span style="color:var(--ink3);font-size:12px;">('+pct(ipct)+')</span></span></div></div>';
+
+  html+='<div class="card"><p class="lbl" style="margin-bottom:6px;">銘柄別の損益（'+dispDate(cur.date)+'）</p>';
+  ORDER.forEach(function(sh){
+    var list=gmap[sh]; if(!list||!list.length) return;
+    html+='<p class="grp-label">'+sh+'</p>';
+    var gc=0, gv=0;
+    list.forEach(function(x){
+      var s=x.s, h=x.h, cost=Number(h.c)||0, val=Number(h.p)||0;
+      var prof=val-cost, pp=cost>0?prof/cost*100:0;
+      gc+=cost; gv+=val;
+      html+='<div class="row"><span class="k">'+s.銘柄+'<br><span class="sub-el num">元本 '+yen(cost)+'</span></span>'
+        +'<span class="v num">'+yen(val)+'<br><span class="'+(prof>=0?'pos':'neg')+'" style="font-size:12px;">'
+        +signed(prof)+' <span style="color:var(--ink3);">('+pct(pp)+')</span></span></span></div>';
+    });
+    if(list.length>=2){
+      var gp=gv-gc, gpp=gc>0?gp/gc*100:0;
+      html+='<div class="row grp-sum"><span class="k">合計<br><span class="sub-el num">元本 '+yen(gc)+'</span></span>'
+        +'<span class="v num">'+yen(gv)+'<br><span class="'+(gp>=0?'pos':'neg')+'" style="font-size:12px;">'
+        +signed(gp)+' <span style="color:var(--ink3);">('+pct(gpp)+')</span></span></span></div>';
+    }
   });
   html+='</div>';
   return html;
